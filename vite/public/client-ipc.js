@@ -1,6 +1,58 @@
-window.getServerSocket = window.ipc.getServerSocket;
-window.ipcConnect = window.ipc.ipcConnect;
-window.uuid = window.ipc.uuid;
+if (window.ipc) {
+  window.getServerSocket = window.ipc.getServerSocket;
+  window.ipcConnect = window.ipc.ipcConnect;
+  window.uuid = window.ipc.uuid;
+} else {
+  // Web Polyfill for Cloud Run deployment
+  console.log("Running in Web Mode (No Electron IPC detected)");
+
+  window.getServerSocket = async () => 'ws';
+
+  // UUID Polyfill
+  window.uuid = {
+    v4: () => {
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+        var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+        return v.toString(16);
+      });
+    }
+  };
+
+  window.ipcConnect = (id, func) => {
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${location.host}`;
+
+    console.log(`Connecting to WebSocket at ${wsUrl}`);
+    const ws = new WebSocket(wsUrl);
+
+    const client = {
+      on: (event, cb) => {
+        if (event === 'message') {
+          ws.addEventListener('message', (e) => cb(e.data));
+        } else if (event === 'connect') {
+          if (ws.readyState === WebSocket.OPEN) {
+            cb();
+          } else {
+            ws.addEventListener('open', () => cb());
+          }
+        } else if (event === 'disconnect') {
+           ws.addEventListener('close', () => cb());
+        }
+      },
+      emit: (event, data) => {
+        if (event === 'message') {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(data);
+          } else {
+            console.warn("WebSocket not ready, message dropped", data);
+          }
+        }
+      }
+    };
+
+    func(client);
+  };
+}
 
 // Init
 async function init() {

@@ -1,6 +1,12 @@
 const ipc = require('node-ipc');
 import log from 'electron-log';
 
+let customSend: ((name: string, args: any, option: ISendOption) => void) | null = null;
+
+export function setCustomSend(fn: typeof customSend) {
+  customSend = fn;
+}
+
 export function init(socketName: string, handlers: Record<string, Function>, buffer = false) {
   ipc.config.id = socketName;
   ipc.config.silent = false;
@@ -51,7 +57,13 @@ interface ISendOption {
 }
 
 export function send(name: string, args: any, option: ISendOption = { firestore: false }) {
-  ipc.server.broadcast('message', JSON.stringify({ type: 'push', name, args, option }))
+  if (customSend) {
+    customSend(name, args, option);
+    return;
+  }
+  if (ipc.server) {
+    ipc.server.broadcast('message', JSON.stringify({ type: 'push', name, args, option }))
+  }
 }
 
-export default { init, send }
+export default { init, send, setCustomSend }
